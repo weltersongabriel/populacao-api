@@ -1,5 +1,6 @@
 import requests
 import unicodedata
+from typing import Optional
 
 def _normalizar_texto(texto: str) -> str:
     """Remove acentos e converte para minúsculas para busca."""
@@ -11,6 +12,7 @@ def _normalizar_texto(texto: str) -> str:
 class CidadeService:
     _municipios_cache: list = []
     _cache_carregado: bool = False
+    _populacao_cache: dict = {}
 
     @classmethod
     def _carregar_municipios(cls) -> list:
@@ -58,8 +60,40 @@ class CidadeService:
         return []
 
     @classmethod
-    def buscar_cidades_por_nome(cls, nome: str, limite: int = 20) -> dict:
-        """Busca cidades pelo nome (busca parcial, case-insensitive, ignora acentos)."""
+    def _obter_populacoes_2022(cls, codigos: list) -> dict:
+        """Busca a população do Censo 2022 de vários municípios numa única chamada ao IBGE.
+
+        Resultados ficam em cache. Se o IBGE falhar, devolve só o que já estiver em cache.
+        """
+        faltando = [c for c in codigos if c not in cls._populacao_cache]
+        if faltando:
+            url = (
+                "https://servicodados.ibge.gov.br/api/v3/agregados/4714/periodos/2022/variaveis/93"
+                f"?localidades=N6[{','.join(faltando)}]"
+            )
+            try:
+                response = requests.get(url, timeout=10)
+                if response.status_code == 200:
+                    dados = response.json()
+                    series = dados[0].get("resultados", [{}])[0].get("series", []) if dados else []
+                    for serie in series:
+                        codigo = str(serie.get("localidade", {}).get("id", ""))
+                        valor = serie.get("serie", {}).get("2022")
+                        try:
+                            cls._populacao_cache[codigo] = int(valor)
+                        except (TypeError, ValueError):
+                            pass
+            except Exception as e:
+                print(f"[ERRO POPULAÇÃO BUSCA]: {str(e)}")
+
+        return {c: cls._populacao_cache[c] for c in codigos if c in cls._populacao_cache}
+
+    @classmethod
+    def buscar_cidades_por_nome(cls, nome: str, limite: int = 20, uf: Optional[str] = None) -> dict:
+        """Busca cidades pelo nome (busca parcial, case-insensitive, ignora acentos).
+
+        Se `uf` for informada, restringe a busca a esse estado.
+        """
         if not nome or len(nome.strip()) < 2:
             return {"cidades": [], "total_encontrado": 0}
 
@@ -67,10 +101,12 @@ class CidadeService:
         if not municipios:
             return {"error": "Falha ao carregar lista de municípios do IBGE"}
 
+        uf_upper = uf.strip().upper() if uf else None
         nome_normalizado = _normalizar_texto(nome.strip())
         resultados = [
             m for m in municipios
             if nome_normalizado in _normalizar_texto(m["nome"])
+            and (uf_upper is None or m["uf"] == uf_upper)
         ]
 
         # Ordena: primeiro os que começam com o nome, depois os que contêm
@@ -79,8 +115,15 @@ class CidadeService:
             x["nome"]
         ))
 
+        pagina = resultados[:limite]
+        populacoes = cls._obter_populacoes_2022([m["codigo_ibge"] for m in pagina])
+
         return {
-            "cidades": resultados[:limite],
+            # Copia cada item para não alterar o cache de municípios
+            "cidades": [
+                {**m, "populacao": populacoes.get(m["codigo_ibge"])}
+                for m in pagina
+            ],
             "total_encontrado": len(resultados)
         }
 

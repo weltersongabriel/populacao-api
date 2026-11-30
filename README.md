@@ -135,6 +135,7 @@ uvicorn main:app --reload
 | `GET` | `/municipios/top10` | Top 10 municípios por estado (query param: `uf`) |
 | `GET` | `/municipios/{codigo_ibge}/evolucao` | Evolução populacional 1991-2022 |
 | `GET` | `/municipios/comparar` | Compara dois municípios (query params: `cod1`, `cod2`) |
+| `GET` | `/api/cidades/buscar?nome={nome}&uf={UF}` | Busca cidades pelo nome no estado informado (UF padrão: `BA`) |
 
 > 💡 Acesse **http://localhost:8000/docs** para testar os endpoints interativamente.
 

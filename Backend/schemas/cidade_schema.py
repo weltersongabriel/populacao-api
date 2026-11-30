@@ -23,6 +23,7 @@ class CidadeBuscaResponse(BaseModel):
     codigo_ibge: str
     nome: str
     uf: str
+    populacao: Optional[int] = None
 
 class CidadesBuscaListResponse(BaseModel):
     cidades: List[CidadeBuscaResponse]

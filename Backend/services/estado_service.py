@@ -1,4 +1,5 @@
 import requests
+import time
 
 UF_CODIGOS = {
     "RO": "11", "AC": "12", "AM": "13", "RR": "14", "PA": "15", "AP": "16", "TO": "17",
@@ -6,6 +7,31 @@ UF_CODIGOS = {
     "SE": "28", "BA": "29", "MG": "31", "ES": "32", "RJ": "33", "SP": "35", "PR": "41",
     "SC": "42", "RS": "43", "MS": "50", "MT": "51", "GO": "52", "DF": "53"
 }
+
+_ibge_session = requests.Session()
+_ibge_session.headers.update({
+    "Accept": "application/json",
+    "User-Agent": "populacao-br/1.0 (python-requests)",
+})
+
+def _get_json_with_retry(url: str, timeout=(10, 30), tentativas: int = 5):
+    """GET com retry para falhas temporárias na API do IBGE."""
+    ultimo_erro = "erro desconhecido"
+    for tentativa in range(1, tentativas + 1):
+        try:
+            resp = _ibge_session.get(url, timeout=timeout)
+            if resp.status_code == 200:
+                return resp.json()
+            ultimo_erro = f"HTTP {resp.status_code}"
+            if resp.status_code < 500 and resp.status_code != 429:
+                return None
+        except (requests.RequestException, ValueError) as e:
+            ultimo_erro = f"{type(e).__name__}: {e}"
+
+        if tentativa < tentativas:
+            time.sleep(1 * tentativa)
+
+    raise Exception(f"Falha ao consultar IBGE após {tentativas} tentativas: {ultimo_erro}")
 
 class EstadoService:
     @staticmethod
@@ -19,11 +45,10 @@ class EstadoService:
         url = f"https://servicodados.ibge.gov.br/api/v3/agregados/4714/periodos/2022/variaveis/93?localidades=N6[N3[{codigo_uf}]]"
 
         try:
-            response = requests.get(url, timeout=10)
-            if response.status_code != 200:
+            dados = _get_json_with_retry(url)
+            if not dados:
                 return {"error": "Falha na comunicação com a API do IBGE"}
 
-            dados = response.json()
             cidades_formatadas = []
 
             if dados and len(dados) > 0:
