@@ -6,14 +6,14 @@ from controllers.cidade_controller import router as cidade_router
 from controllers.estado_controller import router as estado_router
 from services.cidade_service import CidadeService
 
-# Pré-carrega os municípios da Bahia, que são o estado selecionado por padrão no frontend.
+# Pré-carrega os municípios para evitar uma busca lenta na primeira requisição.
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup
-    print("[STARTUP] Pré-carregando municípios da Bahia...")
+    print("[STARTUP] Pré-carregando municípios...")
     try:
-        municipios = CidadeService._carregar_municipios("BA")
-        print(f"[STARTUP] Cache carregado: {len(municipios)} municípios da Bahia")
+        municipios = CidadeService._carregar_municipios()
+        print(f"[STARTUP] Cache carregado: {len(municipios)} municípios")
     except Exception as e:
         print(f"[STARTUP] Aviso: falha ao pré-carregar cache: {e}")
     yield
@@ -53,14 +53,11 @@ def health_check():
 @app.get("/health/detailed")
 def health_detailed():
     """Health check detalhado com status do cache."""
-    cache_por_uf = CidadeService._cache_por_uf
-    cache_count = len(CidadeService._cache_todos) + sum(
-        len(municipios) for municipios in cache_por_uf.values()
-    )
+    cache_count = len(CidadeService._municipios_cache)
     return {
         "status": "healthy",
         "cache": {
-            "status": "loaded" if cache_count else "not_loaded",
+            "status": "loaded" if CidadeService._cache_carregado and cache_count else "not_loaded",
             "municipios_carregados": cache_count
         }
     }
